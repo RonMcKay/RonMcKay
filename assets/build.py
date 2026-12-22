@@ -355,6 +355,18 @@ def ill_ood():
     )
 
 
+def ill_bnn():
+    layers = [[(54, 14), (54, 36), (54, 58)], [(84, 20), (84, 52)], [(114, 36)]]
+    edges = "".join(f"M{x0} {y0}L{x1} {y1}" for a, b in zip(layers, layers[1:]) for x0, y0 in a for x1, y1 in b)
+    nodes = "".join(
+        f'<circle cx="{x}" cy="{y}" r="3.2" fill="{SURFACE}" stroke="{MUTED}" stroke-width="1.5"/>'
+        for layer in layers for x, y in layer
+    )
+    xs = np.linspace(4, 38, 41)
+    bell = "M" + "L".join(f"{num(x)} {num(50 - 26 * math.exp(-(((x - 21) / 8) ** 2)))}" for x in xs)
+    return draw(edges) + nodes + draw("M4 50H38") + draw(bell, ACCENT)
+
+
 def ill_gradients():
     out = []
     for i in range(6):
@@ -380,17 +392,6 @@ def ill_sensor():
     return draw(probe + ground) + draw(waves, ACCENT)
 
 
-def ill_crosshair():
-    page = "M38 4H82V68H38Z"
-    lines = "M45 14H75M45 22H70M45 30H75M45 60H64"
-    return (
-        draw(page)
-        + draw(lines, MUTED)
-        + draw("M10 50H110M70 0V72", ACCENT, ' stroke-dasharray="2 4"')
-        + f'<circle cx="70" cy="50" r="3" fill="{ACCENT}"/>'
-    )
-
-
 # --------------------------------------------------------------- project cards
 
 
@@ -401,6 +402,9 @@ PROJECTS = [
     ("oodretrieval", ill_ood, "Research, Python", "OODRetrieval",
      "Detection and retrieval of out-of-distribution objects in semantic segmentation.",
      "RonMcKay/OODRetrieval", "CVPR Workshops 2020"),
+    ("bnn", ill_bnn, "Library, Python", "bnn",
+     "Bayesian neural networks for PyTorch, with aleatoric and epistemic uncertainty for every prediction.",
+     "RonMcKay/bnn", "PyPI bnn-pytorch"),
     ("gradient-metrics", ill_gradients, "Library, Python", "gradient_metrics",
      "Gradient-based uncertainty metrics for neural networks, built on PyTorch.",
      "RonMcKay/gradient_metrics", "ANNPR 2018"),
@@ -410,15 +414,12 @@ PROJECTS = [
     ("soil-sensor", ill_sensor, "Hardware, IoT", "Soil moisture sensor",
      "A compact, battery-powered capacitive soil moisture sensor.",
      "RonMcKay/capacitive-soil-moisture-sensor", None),
-    ("zotero-crosshair", ill_crosshair, "Plugin, TypeScript", "Zotero crosshair",
-     "Page-wide crosshair guides for area annotations in Zotero’s PDF reader.",
-     "RonMcKay/zotero-annotation-cross-hair", None),
 ]
 
 
-def card(letter, illustration, tag, title, desc, repo, venue):
+def card(letter, illustration, tag, title, desc, repo, badge):
     W, H, PAD = 415, 224, 24
-    doc = Doc(W, H, f"{title}: {desc}" + (f" Published at {venue}." if venue else ""))
+    doc = Doc(W, H, f"{title}: {desc}" + (f" {badge}." if badge else ""))
     doc.panel(RADIUS_CARD)
     doc.add(doc.text(SEMIBOLD, f"({letter})", PAD, 36, 13, ACCENT))
     doc.add(doc.text(REGULAR, tag, PAD + SEMIBOLD.width(f"({letter})", 13) + 6, 36, 13, MUTED))
@@ -427,8 +428,8 @@ def card(letter, illustration, tag, title, desc, repo, venue):
     for i, ln in enumerate(REGULAR.wrap(desc, 16, W - 2 * PAD)):
         doc.add(doc.text(REGULAR, ln, PAD, 134 + 24 * i, 16, MUTED))
     doc.add(doc.text(REGULAR, repo, PAD, 200, 13, MUTED))
-    if venue:
-        doc.pill(venue, W - PAD, 183.5, TEXT, anchor="end")
+    if badge:
+        doc.pill(badge, W - PAD, 183.5, TEXT, anchor="end")
     return doc
 
 

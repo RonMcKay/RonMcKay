@@ -24,10 +24,10 @@ Away from work, I run a homelab where I self-host just about everything (Proxmox
 <p>
   <a href="https://github.com/RonMcKay/UQGAN"><img width="49%" alt="UQGAN: Unified uncertainty quantification for deep classifiers, trained via conditional GANs. Published at NeurIPS 2022." src="assets/svg/card-uqgan.svg"></a>
   <a href="https://github.com/RonMcKay/OODRetrieval"><img width="49%" alt="OODRetrieval: Detection and retrieval of out-of-distribution objects in semantic segmentation. Published at CVPR Workshops 2020." src="assets/svg/card-oodretrieval.svg"></a>
+  <a href="https://github.com/RonMcKay/bnn"><img width="49%" alt="bnn: Bayesian neural networks for PyTorch, with aleatoric and epistemic uncertainty for every prediction. On PyPI as bnn-pytorch." src="assets/svg/card-bnn.svg"></a>
   <a href="https://github.com/RonMcKay/gradient_metrics"><img width="49%" alt="gradient_metrics: Gradient-based uncertainty metrics for neural networks, built on PyTorch. Published at ANNPR 2018." src="assets/svg/card-gradient-metrics.svg"></a>
   <a href="https://github.com/TUD-Patrec/annotation-tool"><img width="49%" alt="annotation-tool: Annotate time-series data from sources such as motion capture and video." src="assets/svg/card-annotation-tool.svg"></a>
   <a href="https://github.com/RonMcKay/capacitive-soil-moisture-sensor"><img width="49%" alt="Soil moisture sensor: A compact, battery-powered capacitive soil moisture sensor." src="assets/svg/card-soil-sensor.svg"></a>
-  <a href="https://github.com/RonMcKay/zotero-annotation-cross-hair"><img width="49%" alt="Zotero crosshair: Page-wide crosshair guides for area annotations in Zotero's PDF reader." src="assets/svg/card-zotero-crosshair.svg"></a>
 </p>
 
 ## Toolbox

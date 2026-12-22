@@ -5,10 +5,10 @@
 **Building AI in industry**, with a Dr.-Ing. in computer science and a lasting soft spot for uncertainty quantification. Homelab, IoT, tennis and coffee on the side.
 
 <p>
-  <a href="https://www.linkedin.com/in/philipp-oberdiek/"><img height="42" alt="LinkedIn" src="assets/svg/link-linkedin.svg"></a>
-  <a href="https://oberdiek.net"><img height="42" alt="oberdiek.net" src="assets/svg/link-homepage.svg"></a>
-  <a href="https://scholar.google.com/citations?user=csh8_YkAAAAJ"><img height="42" alt="Google Scholar" src="assets/svg/link-scholar.svg"></a>
-  <a href="mailto:git@oberdiek.net"><img height="42" alt="Email" src="assets/svg/link-email.svg"></a>
+  <a href="https://www.linkedin.com/in/philipp-oberdiek/"><img height="36" alt="LinkedIn" src="assets/svg/link-linkedin.svg"></a>
+  <a href="https://oberdiek.net"><img height="36" alt="oberdiek.net" src="assets/svg/link-homepage.svg"></a>
+  <a href="https://scholar.google.com/citations?user=csh8_YkAAAAJ"><img height="36" alt="Google Scholar" src="assets/svg/link-scholar.svg"></a>
+  <a href="mailto:git@oberdiek.net"><img height="36" alt="Email" src="assets/svg/link-email.svg"></a>
 </p>
 
 ## About

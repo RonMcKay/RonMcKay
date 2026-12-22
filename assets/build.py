@@ -1,20 +1,13 @@
 #!/usr/bin/env python3
 """Generate the figures used by the profile README.
 
-README images cannot follow the theme chosen in GitHub's settings (<picture> sources
-follow the operating system's colour scheme, which can differ from it). So every figure
-exists in a single version: transparent, and drawn in two inks that read on both
-GitHub's light and dark pages.
+Look: the Oberdiek brand's dark theme, the same one oberdiek.net uses. README images cannot follow the theme chosen in GitHub's settings, so every figure is a single version that brings its own ground.
 
-Text inside the figures is converted to outlines, because GitHub serves README images
-in a sandbox that cannot load web fonts. The fonts (SIL Open Font License) come from
-Fontsource:
+Text is converted to outlines, because GitHub serves README images in a sandbox that cannot load web fonts. Barlow (SIL Open Font License) comes from Fontsource:
 
     mkdir -p assets/.fonts && cd assets/.fonts
-    npm pack @fontsource/instrument-serif @fontsource/ibm-plex-mono @fontsource/stix-two-text
-    for f in *.tgz; do tar xzf "$f" --strip-components=2 --wildcards \
-        '*/instrument-serif-latin-400-*.woff2' '*/ibm-plex-mono-latin-[56]00-normal.woff2' \
-        '*/stix-two-text-latin-400-*.woff2' '*/stix-two-text-greek-400-italic.woff2' 2>/dev/null; done
+    npm pack @fontsource/barlow
+    tar xzf fontsource-barlow-*.tgz --strip-components=2 --wildcards '*/barlow-latin-[456]00-normal.woff2'
 
 Then, from the repository root:
 
@@ -27,7 +20,6 @@ from __future__ import annotations
 import io
 import math
 import os
-import re
 from pathlib import Path
 
 import numpy as np
@@ -39,10 +31,18 @@ ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "svg"
 FONT_DIR = Path(os.environ.get("FONT_DIR", ROOT / ".fonts"))
 
-# Both inks keep at least 3.5:1 contrast against GitHub's light (#ffffff) and dark
-# (#0d1117) pages. No single colour does better than about 4.35:1 on both, and `ink`
-# is the grey that sits at that balance point.
-PALETTE = dict(accent="#d9630f", ink="#7b7977")
+# Brand role tokens, dark theme.
+PRIEL = "#1e3a40"
+SEENEBEL = "#dde4e2"
+SURFACE = "#1a282c"
+BORDER = "#2c3d41"
+TEXT = "#e4eceb"
+MUTED = "#9aaeb0"
+ACTION = "#afc9cc"
+ACCENT = "#d6a32e"
+SERIES = "#21abb8"
+
+RADIUS_PILL, RADIUS_CONTROL, RADIUS_CARD, RADIUS_PANEL = 6, 7, 10, 16
 
 
 def num(v: float) -> str:
@@ -80,7 +80,7 @@ class Face:
                 line = trial
         return lines + ([line] if line else [])
 
-    def shape(self, s: str, size: float, tracking: float = 0.0):
+    def shape(self, s: str, size: float):
         buf = hb.Buffer()
         buf.add_str(s)
         buf.guess_segment_properties()
@@ -89,11 +89,11 @@ class Face:
         out, x = [], 0.0
         for info, pos in zip(buf.glyph_infos, buf.glyph_positions):
             out.append((info.codepoint, x + pos.x_offset * scale, pos.y_offset * scale))
-            x += pos.x_advance * scale + tracking
-        return out, (x - tracking if out else 0.0)
+            x += pos.x_advance * scale
+        return out, x
 
-    def width(self, s: str, size: float, tracking: float = 0.0) -> float:
-        return self.shape(s, size, tracking)[1]
+    def width(self, s: str, size: float) -> float:
+        return self.shape(s, size)[1]
 
     def outline(self, gid: int) -> str:
         pen = SVGPathPen(self.glyphs, ntos=lambda v: str(round(v)))
@@ -101,13 +101,9 @@ class Face:
         return pen.getCommands()
 
 
-SERIF = Face("s", "instrument-serif-latin-400-normal.woff2")
-SERIF_I = Face("si", "instrument-serif-latin-400-italic.woff2")
-MONO = Face("mm", "ibm-plex-mono-latin-500-normal.woff2")
-MONO_B = Face("mb", "ibm-plex-mono-latin-600-normal.woff2")
-MATH = Face("x", "stix-two-text-latin-400-normal.woff2")
-MATH_I = Face("xi", "stix-two-text-latin-400-italic.woff2")
-GREEK_I = Face("gi", "stix-two-text-greek-400-italic.woff2")
+REGULAR = Face("r", "barlow-latin-400-normal.woff2")
+MEDIUM = Face("m", "barlow-latin-500-normal.woff2")
+SEMIBOLD = Face("b", "barlow-latin-600-normal.woff2")
 
 
 class Doc:
@@ -117,7 +113,6 @@ class Doc:
         self.w, self.h, self.label = width, height, label
         self.defs: dict[str, str] = {}
         self.body: list[str] = []
-        self.style = ""
 
     def add(self, *parts: str):
         self.body.extend(parts)
@@ -131,8 +126,8 @@ class Doc:
             self.defs[ref] = f'<path id="{ref}" d="{d}"/>'
         return ref
 
-    def run(self, face: Face, s: str, x: float, y: float, size: float, tracking: float = 0.0):
-        glyphs, w = face.shape(s, size, tracking)
+    def run(self, face: Face, s: str, x: float, y: float, size: float):
+        glyphs, w = face.shape(s, size)
         k = f"{size / face.upm:.5g}"
         uses = []
         for gid, gx, gy in glyphs:
@@ -141,17 +136,14 @@ class Doc:
                 uses.append(f'<use href="#{ref}" transform="matrix({k} 0 0 -{k} {num(x + gx)} {num(y - gy)})"/>')
         return "".join(uses), w
 
-    def text(self, face, s, x, y, size, fill, anchor="start", cls="", tracking=0.0):
-        return self.rich([(face, s)], x, y, size, fill, anchor, cls, tracking)
+    def text(self, face, s, x, y, size, fill, anchor="start"):
+        return self.rich([(face, s)], x, y, size, fill, anchor)
 
-    def caps(self, s, x, y, fill, size=13.0, anchor="start"):
-        return self.text(MONO_B, s.upper(), x, y, size, fill, anchor, tracking=size * 0.14)
-
-    def rich(self, segments, x, y, size, fill, anchor="start", cls="", tracking=0.0):
+    def rich(self, segments, x, y, size, fill, anchor="start"):
         """Set a line made of (face, text) runs and (shape, None) symbols drawn by hand."""
 
         def seg_width(face, s):
-            return SHAPES[face][0] * size if isinstance(face, str) else face.width(s, size, tracking)
+            return SHAPES[face][0] * size if isinstance(face, str) else face.width(s, size)
 
         total = sum(seg_width(f, s) for f, s in segments)
         x -= {"start": 0, "middle": total / 2, "end": total}[anchor]
@@ -162,19 +154,34 @@ class Doc:
                 out.append(draw(x, y, size, fill))
                 x += advance * size
             else:
-                part, w = self.run(face, s, x, y, size, tracking)
+                part, w = self.run(face, s, x, y, size)
                 out.append(part)
-                x += w + tracking
-        cls = f' class="{cls}"' if cls else ""
-        return f'<g fill="{fill}"{cls}>{"".join(out)}</g>'
+                x += w
+        return f'<g fill="{fill}">{"".join(out)}</g>'
+
+    def panel(self, radius, fill=SURFACE, stroke=BORDER):
+        """The figure's own ground, edge to edge, with a 1 px border inside it."""
+        self.add(
+            f'<rect x=".5" y=".5" width="{self.w - 1}" height="{self.h - 1}" rx="{radius}" '
+            f'fill="{fill}" stroke="{stroke}"/>'
+        )
+
+    def pill(self, label, x, y, color, anchor="start"):
+        """An outlined tag, 24 px high; (x, y) is its top-left or top-right corner."""
+        w = MEDIUM.width(label, 13) + 20
+        x -= w if anchor == "end" else 0
+        self.add(
+            f'<rect x="{num(x)}" y="{num(y)}" width="{num(w)}" height="24" rx="{RADIUS_PILL}" '
+            f'fill="none" stroke="{BORDER}"/>',
+            self.text(MEDIUM, label, x + 10, y + 16.5, 13, color),
+        )
 
     def render(self) -> str:
-        style = f"<style>{self.style}</style>" if self.style else ""
         defs = f'<defs>{"".join(self.defs.values())}</defs>' if self.defs else ""
         aria = f'role="img" aria-label="{self.label}"><title>{self.label}</title>' if self.label else 'aria-hidden="true">'
         return (
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.w}" height="{self.h}" '
-            f'viewBox="0 0 {self.w} {self.h}" {aria}{style}{defs}{"".join(self.body)}</svg>\n'
+            f'viewBox="0 0 {self.w} {self.h}" {aria}{defs}{"".join(self.body)}</svg>\n'
         )
 
 
@@ -200,28 +207,28 @@ def _arrow_right(x, y, size, color):
     )
 
 
-SHAPES = {"approx": (0.76, _approx), "arrow": (0.94, _arrow_right)}
-
-
-def arrow_ne(x, y, s, color, width=1.6):
-    """A north-east arrow whose lower-left corner sits at (x, y)."""
+def _sigma(x, y, size, color):
+    r, sw = size * 0.2, size * 0.09
+    cx, cy = x + size * 0.3, y - r - sw / 2
     return (
-        f'<path d="M{num(x)} {num(y)}L{num(x + s)} {num(y - s)}M{num(x + s * 0.3)} {num(y - s)}'
-        f'H{num(x + s)}V{num(y - s * 0.3)}" fill="none" stroke="{color}" stroke-width="{width}" '
-        f'stroke-linecap="round" stroke-linejoin="round"/>'
+        f'<path d="M{num(x + size * 0.62)} {num(cy - r)}H{num(cx)}a{num(r)} {num(r)} 0 1 0 {num(r * 0.8)} {num(r * 0.4)}" '
+        f'fill="none" stroke="{color}" stroke-width="{num(sw)}"/>'
     )
 
 
-def pill(doc, t, label, x, y, color, size=13.0):
-    """A rounded tag; (x, y) is its top-left corner. Returns its width."""
-    pad, h, track = 13, 28, size * 0.14
-    w = MONO_B.width(label.upper(), size, track) + 2 * pad
-    doc.add(
-        f'<rect x="{num(x)}" y="{num(y)}" width="{num(w)}" height="{h}" rx="{h / 2}" fill="none" '
-        f'stroke="{color}" stroke-width="1.5"/>'
+SHAPES = {"approx": (0.76, _approx), "arrow": (0.94, _arrow_right), "sigma": (0.64, _sigma)}
+
+
+def mark(x, y, size):
+    """The Schnitt mark for dark grounds, on its 56-unit square."""
+    ring = 'cx="28" cy="28" r="16" fill="none" stroke-width="5.5"'
+    return (
+        '<clipPath id="upper"><path d="M0 0H56V26.4H0z"/></clipPath>'
+        '<clipPath id="lower"><path d="M0 29.6H56V56H0z"/></clipPath>'
+        f'<g transform="translate({num(x)} {num(y)}) scale({num(size / 56)})">'
+        f'<circle {ring} stroke="{ACCENT}" clip-path="url(#upper)"/>'
+        f'<circle {ring} stroke="{SEENEBEL}" clip-path="url(#lower)"/></g>'
     )
-    doc.add(doc.caps(label, x + pad, y + h / 2 + size * 0.36, color, size))
-    return w
 
 
 def write(name: str, doc: Doc):
@@ -259,285 +266,174 @@ def gp_posterior():
     return xs, mu, std, root, obs_x, obs_y
 
 
-def sample_loop(mu, root, seed: int, frames: int = 16):
-    """Keyframes of a posterior sample that drifts and loops back to its start.
-
-    f(θ) = mu + root (z1 cos θ + z2 sin θ) is an exact posterior sample for every θ,
-    unlike a straight blend between two samples, whose variance sags in the middle.
-    With 16 frames, the linear interpolation between neighbours keeps at least 98 %
-    of the posterior variance.
-    """
-    z1, z2 = np.random.default_rng(seed).standard_normal((2, len(mu)))
-    angles = np.linspace(0, 2 * np.pi, frames + 1)
-    return [mu + root @ (z1 * np.cos(a) + z2 * np.sin(a)) for a in angles]
-
-
-HEADER_LABEL = "Hi, I’m Philipp Oberdiek."
-
-
-def header(t):
-    W, H = 1280, 520
-    X0, X1 = 40, 1240
-    doc = Doc(W, H, HEADER_LABEL)
+def header():
+    W, H, PAD = 846, 400, 32
+    X0, X1, AXIS = PAD, W - PAD, 352
+    doc = Doc(W, H, "Hi, I’m Philipp Oberdiek.")
+    doc.panel(RADIUS_PANEL, PRIEL, BORDER)
     xs, mu, std, root, obs_x, obs_y = gp_posterior()
-    a, ink = t["accent"], t["ink"]
 
     def px(x):
         return X0 + x * (X1 - X0)
 
     def py(f):
-        return 450 - f * 250
+        return AXIS - 8 - f * 172
 
-    def line(ys, step=1):
-        return "M" + "L".join(f"{num(px(x))} {num(py(y))}" for x, y in zip(xs[::step], ys[::step]))
+    def line(ys):
+        return "M" + "L".join(f"{num(px(x))} {num(py(y))}" for x, y in zip(xs, ys))
 
     def band(k):
         up = [f"{num(px(x))} {num(py(y))}" for x, y in zip(xs, mu + k * std)]
         lo = [f"{num(px(x))} {num(py(y))}" for x, y in zip(xs[::-1], (mu - k * std)[::-1])]
         return "M" + "L".join(up + lo) + "Z"
 
-    # name
-    doc.add(doc.text(SERIF_I, "Hi, I’m", X0, 74, 46, ink, cls="rise"))
-    doc.add(doc.text(SERIF, "Philipp Oberdiek", X0 - 4, 190, 128, a, cls="rise"))
+    # lockup: name at 0.45 x the mark's height, gap 0.25 x; the ring's edge sits on the left margin
+    size = 128
+    mx, my = PAD - size * 9.25 / 56, 16
+    tx, ts = mx + size * 1.25, size * 0.45
+    doc.add(mark(mx, my, size))
+    doc.add(doc.text(SEMIBOLD, "Philipp Oberdiek", tx, my + size / 2 + ts * 0.35, ts, TEXT))
+    doc.add(doc.text(REGULAR, "Hi, I’m", tx + 3, my + size / 2 - ts * 0.35 - 14, 20, MUTED))
 
-    # plot
-    doc.add('<clipPath id="plot"><rect x="0" y="96" width="1280" height="372"/></clipPath>')
-    doc.add('<g clip-path="url(#plot)">')
-    doc.add(f'<path class="band" d="{band(2)}" fill="{a}" fill-opacity=".12"/>')
-    doc.add(f'<path class="band" d="{band(1)}" fill="{a}" fill-opacity=".2"/>')
-    for i, seed in enumerate((7, 11)):
-        frames = sample_loop(mu, root, seed)
-        values = ";".join(line(f, step=2) for f in frames)
-        doc.add(
-            f'<path class="sample" d="{line(frames[0], step=2)}" fill="none" stroke="{ink}" '
-            f'stroke-opacity=".5" stroke-width="1.2">'
-            f'<animate attributeName="d" dur="{40 + 12 * i}s" repeatCount="indefinite" '
-            f'calcMode="linear" values="{values}"/></path>'
-        )
+    # posterior
+    doc.add(f'<clipPath id="plot"><path d="M{X0} 0H{X1}V{AXIS}H{X0}z"/></clipPath><g clip-path="url(#plot)">')
+    doc.add(f'<path d="{band(2)}" fill="{SERIES}" fill-opacity=".16"/>')
+    doc.add(f'<path d="{band(1)}" fill="{SERIES}" fill-opacity=".22"/>')
+    for seed in (7, 11, 19):
+        sample = mu + root @ np.random.default_rng(seed).standard_normal(len(mu))
+        doc.add(f'<path d="{line(sample)}" fill="none" stroke="{SERIES}" stroke-opacity=".45"/>')
     doc.add(
-        f'<path class="mean" pathLength="1" d="{line(mu)}" fill="none" stroke="{a}" '
-        f'stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'
+        f'<path d="{line(mu)}" fill="none" stroke="{ACCENT}" stroke-width="2.5" '
+        f'stroke-linecap="round" stroke-linejoin="round"/></g>'
     )
-    doc.add("</g>")
-
-    for i, (x, y) in enumerate(zip(obs_x[:-1], obs_y[:-1])):
-        doc.add(
-            f'<circle class="pt" style="animation-delay:{0.9 + 0.08 * i:.2f}s" cx="{num(px(x))}" '
-            f'cy="{num(py(y))}" r="5.5" fill="{ink}"/>'
-        )
+    for x, y in zip(obs_x[:-1], obs_y[:-1]):
+        doc.add(f'<circle cx="{num(px(x))}" cy="{num(py(y))}" r="4" fill="{TEXT}" stroke="{PRIEL}" stroke-width="1.5"/>')
 
     # the one observation that matters, labelled underneath
     cx, cy = px(obs_x[-1]), py(obs_y[-1])
-    doc.add('<g class="me">')
-    doc.add(f'<circle cx="{num(cx)}" cy="{num(cy)}" r="7.5" fill="{a}"/>')
-    doc.add(f'<circle cx="{num(cx)}" cy="{num(cy)}" r="16" fill="none" stroke="{a}" stroke-width="2.5"/>')
-    doc.add(
-        doc.rich(
-            [(MATH_I, "n"), (MATH, " = 1,  "), (GREEK_I, "σ"), (MATH, " "), ("approx", None), (MATH, " 0")],
-            cx, cy + 84, 26, ink, anchor="middle",
-        )
-    )
-    doc.add("</g>")
+    doc.add(f'<circle cx="{num(cx)}" cy="{num(cy)}" r="6.5" fill="{TEXT}" stroke="{PRIEL}" stroke-width="2"/>')
+    label = [(MEDIUM, "n = 1, "), ("sigma", None), (MEDIUM, " "), ("approx", None), (MEDIUM, " 0")]
+    doc.add(doc.rich(label, cx, cy + 78, 14, TEXT, anchor="middle"))
 
     # axis
-    doc.add(f'<path d="M{X0} 468H{X1}" stroke="{ink}" stroke-width="1.2"/>')
-    ticks = "".join(f"M{num(X0 + i * (X1 - X0) / 12)} 468v8" for i in range(13))
-    doc.add(f'<path d="{ticks}" stroke="{ink}" stroke-width="1.2"/>')
-    doc.add(doc.rich([(SERIF_I, "time "), ("arrow", None)], X1, 506, 26, ink, anchor="end"))
-
-    doc.style = (
-        "@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}"
-        "@keyframes fade{from{opacity:0}to{opacity:1}}"
-        "@keyframes pop{from{opacity:0;transform:scale(.2)}to{opacity:1;transform:scale(1)}}"
-        "@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}"
-        ".mean{stroke-dasharray:1;animation:draw 2.4s cubic-bezier(.65,0,.35,1) both .3s}"
-        ".band{animation:fade 1.6s ease-out both 1.1s}"
-        ".sample{animation:fade 2s ease-out both 2.2s}"
-        ".pt{transform-box:fill-box;transform-origin:center;animation:pop .5s cubic-bezier(.3,1.6,.6,1) both}"
-        ".me{transform-box:fill-box;transform-origin:center;animation:pop .7s cubic-bezier(.3,1.4,.6,1) both 2s}"
-        ".rise{animation:rise .9s cubic-bezier(.2,.7,.2,1) both}"
-        "@media (prefers-reduced-motion:reduce){*{animation:none!important}.sample{display:none}}"
-    )
+    ticks = "".join(f"M{num(X0 + i * (X1 - X0) / 12)} {AXIS}v5" for i in range(13))
+    doc.add(f'<path d="M{X0} {AXIS}H{X1}{ticks}" stroke="{MUTED}" stroke-opacity=".5"/>')
+    doc.add(doc.rich([(REGULAR, "time "), ("arrow", None)], X1, AXIS + 25, 13, MUTED, anchor="end"))
     return doc
 
 
 # -------------------------------------------------------------- illustrations
-# Each one draws into a 140 x 140 box.
+# Each one draws into a 120 x 72 box, in the same line style as the cards on oberdiek.net.
 
 
-def ill_uqgan(t):
-    rng = np.random.default_rng(3)
-    a, ink = t["accent"], t["ink"]
+def draw(d, color=ACTION, extra=""):
+    return (
+        f'<path d="{d}" fill="none" stroke="{color}" stroke-width="1.5" '
+        f'stroke-linecap="round" stroke-linejoin="round"{extra}/>'
+    )
+
+
+def dots(points):
+    return "".join(f'<circle cx="{x}" cy="{y}" r="2.2" fill="{MUTED}"/>' for x, y in points)
+
+
+def ill_uqgan():
+    inliers = [(22, 44), (28, 52), (18, 56), (30, 42), (24, 60), (14, 48)]
+    others = [(88, 20), (96, 26), (84, 28), (92, 14), (100, 18), (90, 32)]
+    angles = [2 * math.pi * i / 10 for i in range(10)]
+    ring = "".join(f"M{num(20 + 20 * math.cos(t))} {num(50 + 15 * math.sin(t))}l4 4m0 -4l-4 4" for t in angles)
+    return draw("M8 8L112 66") + dots(inliers + others) + draw(ring, ACCENT)
+
+
+def ill_ood():
+    cluster = [(30, 30), (36, 38), (42, 28), (48, 36), (38, 46), (52, 44), (44, 52), (34, 22), (28, 42), (50, 24), (40, 36)]
+    return (
+        dots(cluster)
+        + draw("M62 6H116V66H62Z", extra=' stroke-dasharray="2 4"')
+        + f'<circle cx="96" cy="22" r="3" fill="{ACCENT}"/>'
+        + f'<circle cx="96" cy="22" r="9" fill="none" stroke="{ACCENT}" stroke-width="1.5"/>'
+    )
+
+
+def ill_bnn():
+    layers = [[(54, 14), (54, 36), (54, 58)], [(84, 20), (84, 52)], [(114, 36)]]
+    edges = "".join(f"M{x0} {y0}L{x1} {y1}" for a, b in zip(layers, layers[1:]) for x0, y0 in a for x1, y1 in b)
+    nodes = "".join(
+        f'<circle cx="{x}" cy="{y}" r="3.2" fill="{SURFACE}" stroke="{MUTED}" stroke-width="1.5"/>'
+        for layer in layers for x, y in layer
+    )
+    xs = np.linspace(4, 38, 41)
+    bell = "M" + "L".join(f"{num(x)} {num(50 - 26 * math.exp(-(((x - 21) / 8) ** 2)))}" for x in xs)
+    return draw(edges) + nodes + draw("M4 50H38") + draw(bell, ACCENT)
+
+
+def ill_gradients():
     out = []
-    for cx, cy in ((42, 92), (100, 46)):
-        out.append(
-            f'<ellipse cx="{cx}" cy="{cy}" rx="30" ry="22" transform="rotate(-30 {cx} {cy})" '
-            f'fill="none" stroke="{ink}" stroke-opacity=".52" stroke-dasharray="2 3"/>'
-        )
-        out.append(
-            f'<ellipse cx="{cx}" cy="{cy}" rx="17" ry="12" transform="rotate(-30 {cx} {cy})" '
-            f'fill="none" stroke="{ink}" stroke-opacity=".75"/>'
-        )
-        for _ in range(9):
-            x, y = cx + rng.normal(0, 8), cy + rng.normal(0, 6)
-            out.append(f'<circle cx="{num(x)}" cy="{num(y)}" r="2.6" fill="{ink}"/>')
-    out.append(f'<path d="M14 14C60 40 84 90 128 128" fill="none" stroke="{a}" stroke-width="2.2"/>')
-    out.append(
-        f'<path d="M6 30C52 56 70 104 108 136M24 4C70 28 98 74 138 112" fill="none" stroke="{a}" '
-        f'stroke-opacity=".6" stroke-dasharray="3 4"/>'
-    )
+    for i in range(6):
+        for j in range(3):
+            x, y = 14 + 18 * i, 16 + 20 * j
+            angle = math.degrees(math.atan2(36 - y, 59 - x)) + 55
+            color = ACCENT if (i, j) == (4, 0) else ACTION
+            out.append(draw("M-6 0H6M2 -3L6 0L2 3", color, f' transform="translate({x} {y}) rotate({num(angle)})"'))
     return "".join(out)
 
 
-def ill_ood(t):
-    rng = np.random.default_rng(5)
-    a, ink = t["accent"], t["ink"]
-    out = [f'<path d="M0 {14 * i}H140" stroke="{ink}" stroke-opacity=".12"/>' for i in range(1, 10)]
-    out += [f'<path d="M{14 * i} 0V140" stroke="{ink}" stroke-opacity=".12"/>' for i in range(1, 10)]
-    out.append(
-        f'<ellipse cx="50" cy="88" rx="38" ry="30" fill="none" stroke="{ink}" stroke-opacity=".6" stroke-dasharray="2 3"/>'
-    )
-    for _ in range(22):
-        x, y = 50 + rng.normal(0, 12), 88 + rng.normal(0, 9)
-        out.append(f'<circle cx="{num(x)}" cy="{num(y)}" r="2.6" fill="{ink}"/>')
-    out.append(f'<circle cx="112" cy="30" r="17" fill="none" stroke="{a}" stroke-width="1.8" stroke-dasharray="4 3"/>')
-    out.append(f'<circle cx="112" cy="30" r="5" fill="{a}"/>')
-    return "".join(out)
+def ill_annotation():
+    xs = np.linspace(4, 116, 90)
+    ys = 36 + 9 * np.sin(xs / 3.6) + 5 * np.sin(xs / 1.7 + 1)
+    signal = "M" + "L".join(f"{num(x)} {num(y)}" for x, y in zip(xs, ys))
+    return draw(signal) + f'<rect x="58" y="12" width="26" height="48" rx="2" fill="none" stroke="{ACCENT}" stroke-width="1.5"/>'
 
 
-def ill_gradients(t):
-    a, ink = t["accent"], t["ink"]
-    out = []
-    for i in range(5):
-        for j in range(5):
-            x, y = 14 + i * 28, 14 + j * 28
-            dx, dy = -(y - 70), (x - 70)
-            mag = math.hypot(dx, dy)
-            if not mag:
-                out.append(f'<circle cx="{x}" cy="{y}" r="2" fill="{ink}" fill-opacity="1"/>')
-                continue
-            length = 5 + 13 * mag / 80
-            ux, uy = dx / mag, dy / mag
-            x0, y0 = x - ux * length / 2, y - uy * length / 2
-            x1, y1 = x + ux * length / 2, y + uy * length / 2
-            hx, hy = -ux * 5, -uy * 5
-            head = (
-                f"M{num(x1 + hx - uy * 3.5)} {num(y1 + hy + ux * 3.5)}L{num(x1)} {num(y1)}"
-                f"L{num(x1 + hx + uy * 3.5)} {num(y1 + hy - ux * 3.5)}"
-            )
-            color, op = (a, "1") if (i, j) == (3, 1) else (ink, ".7")
-            out.append(
-                f'<path d="M{num(x0)} {num(y0)}L{num(x1)} {num(y1)}{head}" fill="none" stroke="{color}" '
-                f'stroke-opacity="{op}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
-            )
-    return "".join(out)
+def ill_sensor():
+    probe = "M52 6H68V48L60 64L52 48ZM57 14V44M63 14V44"
+    ground = "M8 52H46M74 52H112"
+    waves = "M76 20q6 8 0 16M84 14q10 14 0 28M92 8q14 20 0 40"
+    return draw(probe + ground) + draw(waves, ACCENT)
 
 
-def ill_annotation(t):
-    a, ink = t["accent"], t["ink"]
-    out = [
-        f'<rect x="58" y="4" width="40" height="132" fill="{a}" fill-opacity=".21"/>',
-        f'<path d="M58 4V136M98 4V136" stroke="{a}" stroke-width="1.8"/>',
-    ]
-    xs = np.linspace(0, 140, 70)
-    for k, base in enumerate((28, 70, 112)):
-        ys = base + 9 * np.sin(xs / (9 + 3 * k) + k) + 5 * np.sin(xs / 3.1 + 2 * k)
-        d = "M" + "L".join(f"{num(x)} {num(y)}" for x, y in zip(xs, ys))
-        out.append(f'<path d="{d}" fill="none" stroke="{ink}" stroke-opacity="1" stroke-width="1.5"/>')
-    return "".join(out)
-
-
-def ill_sensor(t):
-    a, ink = t["accent"], t["ink"]
-    out = [f'<path d="M0 64H140" stroke="{ink}" stroke-opacity=".9" stroke-width="1.5"/>']
-    out += [f'<path d="M{8 + 14 * i} 70l-8 10" stroke="{ink}" stroke-opacity=".38"/>' for i in range(10)]
-    out.append(f'<rect x="56" y="8" width="28" height="122" rx="5" fill="none" stroke="{ink}" stroke-width="1.8"/>')
-    out.append(f'<path d="M70 130V36" stroke="{ink}" stroke-opacity=".45"/>')
-    out.append(f'<rect x="61" y="16" width="18" height="16" rx="2" fill="{ink}"/>')
-    out.append(f'<path d="M32 98c0 0-7 8-7 12a7 7 0 0 0 14 0c0-4-7-12-7-12z" fill="{a}"/>')
-    out.append(f'<path d="M108 84c0 0-5 6-5 9a5 5 0 0 0 10 0c0-3-5-9-5-9z" fill="{a}" fill-opacity=".9"/>')
-    out.append(
-        f'<path d="M96 24a14 14 0 0 1 0 20M104 18a24 24 0 0 1 0 32" fill="none" stroke="{a}" '
-        f'stroke-width="1.8" stroke-linecap="round"/>'
-    )
-    return "".join(out)
-
-
-def ill_crosshair(t):
-    a, ink = t["accent"], t["ink"]
-    out = [
-        f'<rect x="22" y="6" width="96" height="128" rx="3" fill="none" stroke="{ink}" '
-        f'stroke-opacity=".83" stroke-width="1.5"/>'
-    ]
-    for i, w in enumerate((70, 62, 74, 40, 0, 70, 66, 52)):
-        if w:
-            out.append(
-                f'<path d="M34 {22 + 13 * i}h{w}" stroke="{ink}" stroke-opacity=".45" stroke-width="3" stroke-linecap="round"/>'
-            )
-    out.append(
-        f'<rect x="46" y="64" width="50" height="34" fill="{a}" fill-opacity=".21" stroke="{a}" '
-        f'stroke-width="1.5" stroke-dasharray="4 3"/>'
-    )
-    out.append(f'<path d="M0 98H140M96 0V140" stroke="{a}" stroke-width="1.2" stroke-dasharray="1 3"/>')
-    out.append(f'<circle cx="96" cy="98" r="3.5" fill="{a}"/>')
-    return "".join(out)
-
-
-ILLUSTRATIONS = {
-    "uqgan": ill_uqgan,
-    "oodretrieval": ill_ood,
-    "gradient-metrics": ill_gradients,
-    "annotation-tool": ill_annotation,
-    "soil-sensor": ill_sensor,
-    "zotero-crosshair": ill_crosshair,
-}
+# --------------------------------------------------------------- project cards
 
 
 PROJECTS = [
-    ("uqgan", "a", "Research · Python", "UQGAN",
+    ("uqgan", ill_uqgan, "Research, Python", "UQGAN",
      "Unified uncertainty quantification for deep classifiers, trained via conditional GANs.",
      "RonMcKay/UQGAN", "NeurIPS 2022"),
-    ("oodretrieval", "b", "Research · Python", "OODRetrieval",
+    ("oodretrieval", ill_ood, "Research, Python", "OODRetrieval",
      "Detection and retrieval of out-of-distribution objects in semantic segmentation.",
      "RonMcKay/OODRetrieval", "CVPR Workshops 2020"),
-    ("gradient-metrics", "c", "Library · Python", "gradient_metrics",
+    ("bnn", ill_bnn, "Library, Python", "bnn",
+     "Bayesian neural networks for PyTorch, with aleatoric and epistemic uncertainty for every prediction.",
+     "RonMcKay/bnn", "PyPI bnn-pytorch"),
+    ("gradient-metrics", ill_gradients, "Library, Python", "gradient_metrics",
      "Gradient-based uncertainty metrics for neural networks, built on PyTorch.",
      "RonMcKay/gradient_metrics", "ANNPR 2018"),
-    ("annotation-tool", "d", "Tool · Python", "annotation-tool",
+    ("annotation-tool", ill_annotation, "Tool, Python", "annotation-tool",
      "Annotate time-series data from sources such as motion capture and video.",
      "TUD-Patrec/annotation-tool", None),
-    ("soil-sensor", "e", "Hardware · IoT", "Soil moisture sensor",
+    ("soil-sensor", ill_sensor, "Hardware, IoT", "Soil moisture sensor",
      "A compact, battery-powered capacitive soil moisture sensor.",
      "RonMcKay/capacitive-soil-moisture-sensor", None),
-    ("zotero-crosshair", "f", "Plugin · TypeScript", "Zotero crosshair",
-     "Page-wide crosshair guides for area annotations in Zotero’s PDF reader.",
-     "RonMcKay/zotero-annotation-cross-hair", None),
 ]
 
 
-def card(t, slug, letter, tag, title, desc, repo, venue):
-    W, H = 480, 284
-    a, ink = t["accent"], t["ink"]
-    doc = Doc(W, H, f"{title}: {desc}" + (f" Published at {venue}." if venue else ""))
-    doc.add(
-        f'<rect x=".75" y=".75" width="{W - 1.5}" height="{H - 1.5}" rx="16" fill="none" '
-        f'stroke="{ink}" stroke-opacity=".6" stroke-width="1.5"/>'
-    )
-    doc.add(doc.caps(f"({letter})", 28, 44, a, 13.5))
-    doc.add(doc.caps(tag, 28 + MONO_B.width("(A)", 13.5, 1.89) + 12, 44, ink, 13.5))
-    size = 48
-    while SERIF.width(title, size) > 310:
-        size -= 1
-    doc.add(doc.text(SERIF, title, 26, 114, size, a))
-    for i, ln in enumerate(MONO.wrap(desc, 16.5, 424)):
-        doc.add(doc.text(MONO, ln, 28, 160 + 25 * i, 16.5, ink))
-    doc.add(doc.text(MONO_B, repo, 28, 254, 14, ink))
-    doc.add(arrow_ne(28 + MONO_B.width(repo, 14) + 9, 254, 8.5, a, 1.7))
-    if venue:
-        w = MONO_B.width(venue.upper(), 13, 1.82) + 26
-        pill(doc, t, venue, W - 28 - w, 235, a, 13)
-    doc.add(f'<g transform="translate(350 26) scale(.74)">{ILLUSTRATIONS[slug](t)}</g>')
+def card(letter, illustration, tag, title, desc, repo, badge):
+    W, H, PAD = 415, 224, 24
+    doc = Doc(W, H, f"{title}: {desc}" + (f" {badge}." if badge else ""))
+    doc.panel(RADIUS_CARD)
+    doc.add(doc.text(SEMIBOLD, f"({letter})", PAD, 36, 13, ACCENT))
+    doc.add(doc.text(REGULAR, tag, PAD + SEMIBOLD.width(f"({letter})", 13) + 6, 36, 13, MUTED))
+    doc.add(f'<g transform="translate({W - PAD - 108} 20) scale(.9)">{illustration()}</g>')
+    doc.add(doc.text(SEMIBOLD, title, PAD, 104, 25, TEXT))
+    for i, ln in enumerate(REGULAR.wrap(desc, 16, W - 2 * PAD)):
+        doc.add(doc.text(REGULAR, ln, PAD, 134 + 24 * i, 16, MUTED))
+    doc.add(doc.text(REGULAR, repo, PAD, 200, 13, MUTED))
+    if badge:
+        doc.pill(badge, W - PAD, 183.5, TEXT, anchor="end")
     return doc
+
+
+# -------------------------------------------------------------- toolbox, links
 
 
 TOOLBOX = [
@@ -549,65 +445,41 @@ TOOLBOX = [
 ]
 
 
-def toolbox(t):
-    W, pad, h, step = 980, 30, 36, 48
-    cols, rows = len(TOOLBOX), max(len(items) for _, items in TOOLBOX)
-    col = (W - 2 * pad) / cols
-    top = pad + 40  # first pill row, below the category labels
-    H = top + rows * step - (step - h) + pad
-    a, ink = t["accent"], t["ink"]
+def toolbox():
+    W, PAD, STEP = 846, 24, 32
+    col = (W - 2 * PAD) / len(TOOLBOX)
+    top = PAD + 28  # first pill row, below the category labels
+    H = top + max(len(items) for _, items in TOOLBOX) * STEP - 8 + PAD
     names = ". ".join(f"{label}: {', '.join(items)}" for label, items in TOOLBOX)
     doc = Doc(W, H, f"Toolbox. {names}.")
-    doc.add(
-        f'<rect x=".75" y=".75" width="{W - 1.5}" height="{H - 1.5}" rx="16" fill="none" '
-        f'stroke="{ink}" stroke-opacity=".6" stroke-width="1.5"/>'
-    )
-    size = 16.5
+    doc.panel(RADIUS_PANEL)
     for i, (label, items) in enumerate(TOOLBOX):
-        x = pad + i * col
-        if i:
-            doc.add(
-                f'<path d="M{num(x - 10)} {pad}V{num(H - pad)}" stroke="{ink}" '
-                f'stroke-opacity=".3" stroke-dasharray="2 5"/>'
-            )
-        doc.add(doc.caps(label, x + 4, pad + 16, a, 14))
+        x = PAD + i * col
+        doc.add(doc.text(SEMIBOLD, label, x, PAD + 12, 14, ACCENT))
         for j, item in enumerate(items):
-            y = top + j * step
-            w = MONO_B.width(item, size) + 32
-            doc.add(
-                f'<rect x="{num(x)}" y="{y}" width="{num(w)}" height="{h}" rx="{h / 2}" fill="none" '
-                f'stroke="{ink}" stroke-opacity=".6" stroke-width="1.5"/>'
-            )
-            doc.add(doc.text(MONO_B, item, x + 16, y + h / 2 + size * 0.36, size, ink))
+            doc.pill(item, x + 0.5, top + j * STEP + 0.5, TEXT)
     return doc
 
 
 LINKS = [("linkedin", "LinkedIn"), ("homepage", "oberdiek.net"), ("scholar", "Google Scholar"), ("email", "Email")]
 
 
-def link_button(t, label: str):
-    size, pad, h = 15, 18, 42
-    w_text = MONO_B.width(label, size)
-    W = math.ceil(pad + w_text + 13 + 10 + pad)
-    doc = Doc(W, h, label)
-    doc.add(
-        f'<rect x=".75" y=".75" width="{W - 1.5}" height="{h - 1.5}" rx="{(h - 1.5) / 2}" '
-        f'fill="none" stroke="{t["ink"]}" stroke-opacity=".6" stroke-width="1.5"/>',
-        doc.text(MONO_B, label, pad, 26.5, size, t["ink"]),
-        arrow_ne(pad + w_text + 13, 26, 10, t["accent"], 1.8),
-    )
+def link_button(label: str):
+    doc = Doc(math.ceil(MEDIUM.width(label, 14)) + 32, 36, label)
+    doc.panel(RADIUS_CONTROL, SURFACE, ACTION)
+    doc.add(doc.text(MEDIUM, label, doc.w / 2, 23, 14, ACTION, anchor="middle"))
     return doc
 
 
 def main():
     for old in OUT.glob("*.svg"):
         old.unlink()
-    write("header.svg", header(PALETTE))
-    for slug, *rest in PROJECTS:
-        write(f"card-{slug}.svg", card(PALETTE, slug, *rest))
+    write("header.svg", header())
+    for letter, (slug, *rest) in zip("ABCDEF", PROJECTS):
+        write(f"card-{slug}.svg", card(letter, *rest))
     for slug, label in LINKS:
-        write(f"link-{slug}.svg", link_button(PALETTE, label))
-    write("toolbox.svg", toolbox(PALETTE))
+        write(f"link-{slug}.svg", link_button(label))
+    write("toolbox.svg", toolbox())
     print(f"wrote {len(list(OUT.glob('*.svg')))} files to {OUT}")
 
 
